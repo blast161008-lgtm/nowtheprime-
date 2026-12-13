@@ -144,6 +144,23 @@ p{margin:0}
 .chart tbody th i{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--fg);color:var(--bg);font-style:normal;font-size:9px;margin-right:6px}
 .chart small{color:var(--muted);text-align:center;font-size:11px}
 .qty{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.cart{display:grid;gap:16px;border-top:1px solid var(--line);padding-top:22px}
+.cart .row{display:flex;justify-content:space-between;align-items:baseline}
+.cart ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.cart li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:14px;align-items:center;padding-block:12px;border-bottom:1px solid var(--line);font-size:14px}
+.cart li .stepper button,.cart li .stepper output{width:36px;height:36px}
+.cart li .rm{background:none;border:0;color:var(--muted);cursor:pointer;font-size:12px;border-bottom:1px solid var(--line-2);padding:0 0 2px}
+.cart li .rm:hover{color:var(--fg)}
+.promo{display:flex;gap:14px;align-items:end}
+.promo input{flex:1;min-width:0;background:transparent;border:0;border-bottom:1px solid var(--line-2);color:var(--fg);padding:10px 0;font:inherit;font-size:16px;border-radius:0;text-transform:uppercase;letter-spacing:.12em}
+.promo input:focus{outline:none;border-color:var(--fg)}
+.promo-msg{font-size:12px;color:var(--muted);margin:-6px 0 0;min-height:1em}
+.promo-msg.ok{color:var(--fg)}
+.promo-msg.bad{color:var(--danger)}
+.cart-total{display:flex;justify-content:space-between;align-items:baseline}
+.cart-total strong{font-family:var(--display);font-weight:400;font-size:24px}
+.cart-total s{color:var(--muted);font-size:14px;margin-right:10px}
+.summary .disc{grid-column:1/-1;display:flex;justify-content:space-between;font-size:12px;color:var(--muted);letter-spacing:.06em}
 .stepper{display:inline-flex;border:1px solid var(--line-2)}
 .stepper button{width:44px;height:44px;background:none;border:0;cursor:pointer;font-size:16px;color:var(--muted)}
 .stepper button:hover{color:var(--fg)}
@@ -360,7 +377,16 @@ dialog::backdrop{background:rgba(20,20,20,.45);backdrop-filter:blur(6px)}
           </div>
 
           <button class="btn go" type="button" id="buyBtn" disabled>Выбери размер</button>
-          <p class="note">Нужны разные размеры, например M и L? Оформи отдельный заказ на каждый размер — или <a href="https://ig.me/m/nowtheprime" target="_blank" rel="noopener" style="color:var(--fg);text-decoration:underline">напиши в директ</a>, соберём вместе.</p>
+          <p class="note" id="multiNote">Нужны разные размеры, например M и L? Добавь каждый в корзину и оформи одним заказом.</p>
+
+          <div class="cart" id="cart" hidden>
+            <div class="row"><span class="label">Корзина</span><span class="label" id="cartCount"></span></div>
+            <ul id="cartList"></ul>
+            <div class="promo"><input id="promo" placeholder="Промокод" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Промокод"><button type="button" class="link" id="promoApply">Применить</button></div>
+            <p class="promo-msg" id="promoMsg" aria-live="polite"></p>
+            <div class="cart-total"><span class="label">Итого</span><span><s id="cartOld" hidden></s><strong id="cartTotal">0 ₽</strong></span></div>
+            <button class="btn go" type="button" id="checkoutBtn">Оформить заказ</button>
+          </div>
           <p class="note" id="soonNote" hidden>Продажи ещё не открыты. Хочешь получить ссылку первым? <a id="soonLink" href="#" target="_blank" rel="noopener" style="color:var(--fg);text-decoration:underline">Напиши «+» в директ</a></p>
           <p class="note">Оплата по QR-коду или переводом по номеру телефона. После оплаты отправь заказ и чек в Telegram — подтвердим и договоримся о доставке.</p>
         </div>
@@ -450,6 +476,7 @@ dialog::backdrop{background:rgba(20,20,20,.45);backdrop-filter:blur(6px)}
       <img src="img/tee-front.jpg" alt="">
       <div><b>The path is the prize</b><span id="sumLine">Размер M · 1 шт.</span></div>
       <strong id="sumTotal">3 490 ₽</strong>
+      <div class="disc" id="sumDisc" hidden></div>
     </div>
 
     <div class="form-step">
@@ -2817,7 +2844,10 @@ const CONFIG = {
   },
   telegram: "nik_tik_pik",     // куда присылать заказы и чеки (без @)
   instagram: "nowtheprime",
-  maxQty: 3,
+  maxQty: 3,                   // максимум одного размера в заказе
+  promos: {                    // промокоды: скидка в % и до какого момента действует (МСК)
+    PRIME: {pct: 10, until: "2026-12-25T23:59:59+03:00"}
+  },
   total: 25,                   // тираж
   sizes: [                     // остатки — в блоке ntp-stock (кнопка «Остатки» на сайте)
     // len — длина, wid — ширина, sl — рукав (см, футболка на ровной поверхности)
@@ -2837,7 +2867,7 @@ const LOGO_BOX_H = 4.4612;
 
 const $ = s => document.querySelector(s);
 const rub = n => n.toLocaleString("ru-RU").replace(/ /g," ") + " ₽";
-let size = null, qty = 1;
+let size = null, qty = 1, cart = {}, promo = null;
 
 ["#priceTag","#barPrice","#heroPrice"].forEach(s => $(s).textContent = rub(CONFIG.price));
 const totalLeft = CONFIG.sizes.reduce((a, s) => a + left(s.id), 0);
@@ -2910,7 +2940,7 @@ CONFIG.sizes.forEach(s => {
 })();
 function pickSize(id){ if (left(id) <= 0) return; size = id; grid.querySelectorAll(".size").forEach(b => b.setAttribute("aria-checked", b.dataset.size === id)); setQty(qty); }
 $("#chartToggle").addEventListener("click", e => { chart.hidden = !chart.hidden; e.currentTarget.setAttribute("aria-expanded", !chart.hidden); });
-function setQty(n){ const cap = Math.min(CONFIG.maxQty, size ? left(size) : CONFIG.maxQty); qty = Math.max(1, Math.min(cap, n)); $("#qty").textContent = qty; updateBuy(); }
+function setQty(n){ const cap = Math.max(1, Math.min(CONFIG.maxQty, size ? left(size) : CONFIG.maxQty) - (size ? (cart[size] || 0) : 0)); qty = Math.max(1, Math.min(cap, n)); $("#qty").textContent = qty; updateBuy(); }
 $("#qMinus").onclick = () => setQty(qty - 1);
 $("#qPlus").onclick = () => setQty(qty + 1);
 const EARLY = new URLSearchParams(location.search).get("early") === CONFIG.earlyCode;
@@ -2924,6 +2954,7 @@ function countdown(){
 }
 function updateBuy(){
   const b = $("#buyBtn");
+  $("#multiNote").hidden = !isLive() || totalLeft <= 0;
   $("#soonNote").hidden = isLive() || totalLeft <= 0;
   if (!isLive() && totalLeft > 0){
     b.disabled = true;
@@ -2932,18 +2963,74 @@ function updateBuy(){
     return;
   }
   if (!size){ b.disabled = true; b.textContent = totalLeft > 0 ? "Выбери размер" : "Sold out"; return; }
-  b.disabled = false; b.textContent = `Купить · ${size} · ${rub(CONFIG.price * qty)}`;
+  const room = Math.min(CONFIG.maxQty, left(size)) - (cart[size] || 0);
+  if (room <= 0){ b.disabled = true; b.textContent = left(size) > (cart[size] || 0) ? `${size} в корзине · максимум ${CONFIG.maxQty} шт.` : `${size} в корзине · больше нет`; return; }
+  b.disabled = false; b.textContent = `В корзину · ${size} · ${rub(CONFIG.price * Math.min(qty, room))}`;
+}
+
+/* cart */
+try { const c = JSON.parse(localStorage.getItem("ntp-cart") || "{}"); CONFIG.sizes.forEach(s => { const n = Math.min(left(s.id), CONFIG.maxQty, parseInt(c[s.id], 10) || 0); if (n > 0) cart[s.id] = n; }); } catch(e) {}
+const saveCart = () => { try { localStorage.setItem("ntp-cart", JSON.stringify(cart)); } catch(e) {} };
+const cartCount = () => Object.values(cart).reduce((a, n) => a + n, 0);
+const promoValid = code => { const p = CONFIG.promos[code]; return p && Date.now() <= Date.parse(p.until) ? p : null; };
+function totals(){
+  const sub = CONFIG.price * cartCount();
+  const disc = promo ? Math.round(sub * promoValid(promo).pct / 100) : 0;
+  return {sub, disc, total: sub - disc};
+}
+function applyPromo(raw, quiet){
+  const code = String(raw || "").trim().toUpperCase(), msg = $("#promoMsg");
+  msg.className = "promo-msg";
+  if (!code){ promo = null; msg.textContent = ""; renderCart(); return; }
+  const p = promoValid(code);
+  if (p){ promo = code; $("#promo").value = code; msg.textContent = `Промокод ${code}: скидка ${p.pct}%`; msg.classList.add("ok"); }
+  else { promo = null; if (!quiet){ msg.textContent = CONFIG.promos[code] ? "Срок действия промокода закончился" : "Такого промокода нет"; msg.classList.add("bad"); } }
+  try { promo ? localStorage.setItem("ntp-promo", promo) : localStorage.removeItem("ntp-promo"); } catch(e) {}
+  renderCart();
+}
+function renderCart(){
+  const box = $("#cart"), list = $("#cartList"), n = cartCount();
+  box.hidden = n === 0 || !isLive();
+  list.innerHTML = "";
+  CONFIG.sizes.forEach(s => {
+    if (!cart[s.id]) return;
+    const li = document.createElement("li"), cap = Math.min(CONFIG.maxQty, left(s.id));
+    li.innerHTML = `<span>Размер ${s.id}</span><div class="stepper"><button type="button" aria-label="Меньше ${s.id}">−</button><output>${cart[s.id]}</output><button type="button" aria-label="Больше ${s.id}">+</button></div><button type="button" class="rm" aria-label="Убрать ${s.id}">убрать</button>`;
+    const [minus, plus] = li.querySelectorAll(".stepper button");
+    minus.onclick = () => { cart[s.id] = Math.max(1, cart[s.id] - 1); saveCart(); renderCart(); };
+    plus.onclick = () => { cart[s.id] = Math.min(cap, cart[s.id] + 1); saveCart(); renderCart(); };
+    li.querySelector(".rm").onclick = () => { delete cart[s.id]; saveCart(); renderCart(); };
+    list.appendChild(li);
+  });
+  const t = totals();
+  $("#cartCount").textContent = n + " шт.";
+  $("#cartTotal").textContent = rub(t.total);
+  $("#cartOld").hidden = !t.disc; $("#cartOld").textContent = t.disc ? rub(t.sub) : "";
+  updateBuy();
+}
+function addToCart(){
+  if (!isLive() || !size) return;
+  const room = Math.min(CONFIG.maxQty, left(size)) - (cart[size] || 0);
+  if (room <= 0) return;
+  cart[size] = (cart[size] || 0) + Math.min(qty, room);
+  saveCart(); renderCart();
+  const b = $("#buyBtn"); b.textContent = `Добавлено · ${size}`; b.disabled = true;
+  setTimeout(updateBuy, 900);
 }
 
 /* checkout */
 const dlg = $("#checkout"), form = $("#coForm");
 let orderId = "";
 function step(n){ form.classList.toggle("ready", n === 2); $("#coStep").textContent = n === 2 ? "Шаг 2 из 2 · Оплата" : "Шаг 1 из 2 · Данные"; }
+const cartLine = () => CONFIG.sizes.filter(s => cart[s.id]).map(s => `${s.id} × ${cart[s.id]}`).join(", ");
 function openCheckout(){
-  if (!isLive() || !size || left(size) < qty) return;
+  if (!isLive() || !cartCount()) return;
   orderId = "NTP-002-" + String(Math.floor(1000 + Math.random()*9000));
-  $("#sumLine").textContent = `Размер ${size} · ${qty} шт.`;
-  $("#sumTotal").textContent = $("#payTotal").textContent = rub(CONFIG.price * qty);
+  const t = totals();
+  $("#sumLine").textContent = `${cartLine()} · ${cartCount()} шт.`;
+  $("#sumTotal").textContent = $("#payTotal").textContent = rub(t.total);
+  $("#sumDisc").hidden = !t.disc;
+  $("#sumDisc").innerHTML = t.disc ? `<span>Промокод ${promo} −${promoValid(promo).pct}%</span><span>−${rub(t.disc)}</span>` : "";
   $("#orderId").textContent = orderId;
   step(1);
   try { dlg.showModal(); } catch(e) { dlg.setAttribute("open",""); }
@@ -2951,10 +3038,15 @@ function openCheckout(){
   setTimeout(() => $("#name").focus(), 60);
 }
 function closeCheckout(){ if (dlg.close) dlg.close(); else dlg.removeAttribute("open"); document.body.classList.remove("locked"); }
-$("#buyBtn").addEventListener("click", openCheckout);
+$("#buyBtn").addEventListener("click", addToCart);
+$("#checkoutBtn").addEventListener("click", openCheckout);
+$("#promoApply").addEventListener("click", () => applyPromo($("#promo").value));
+$("#promo").addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); applyPromo($("#promo").value); } });
+{ const q = new URLSearchParams(location.search).get("promo"); let saved = null; try { saved = localStorage.getItem("ntp-promo"); } catch(e) {}
+  if (q) applyPromo(q); else if (saved) applyPromo(saved, true); else renderCart(); }
 $("#soonLink").href = "https://ig.me/m/" + CONFIG.instagram;
 updateBuy();
-if (!isLive()) { const t = setInterval(() => { updateBuy(); if (isLive()) clearInterval(t); }, 20000); }
+if (!isLive()) { const t = setInterval(() => { updateBuy(); if (isLive()){ clearInterval(t); renderCart(); } }, 20000); }
 $("#coClose").addEventListener("click", closeCheckout);
 dlg.addEventListener("close", () => document.body.classList.remove("locked"));
 dlg.addEventListener("click", e => { if (e.target === dlg) closeCheckout(); });
@@ -2962,7 +3054,9 @@ document.querySelectorAll('input[name="ship"]').forEach(r => r.addEventListener(
 function check(id, ok){ const f = $(id); f.classList.toggle("bad", !ok); f.querySelector(".err").hidden = ok; return ok; }
 function orderText(){
   const ship = `Доставка ${$("#shipRu").checked ? "по России" : "по Москве"}: ${$("#addr").value.trim()}`;
-  return [`Заказ ${orderId}`, `Футболка «${CONFIG.product}», Drop 002`, `Размер ${size} × ${qty}`, `Сумма: ${rub(CONFIG.price * qty)}`,
+  const t = totals();
+  return [`Заказ ${orderId}`, `Футболка «${CONFIG.product}», Drop 002`, `Размеры: ${cartLine()} (всего ${cartCount()} шт.)`,
+    ...(t.disc ? [`Промокод ${promo}: −${rub(t.disc)}`] : []), `Сумма: ${rub(t.total)}`,
     `Имя: ${$("#name").value.trim()}`, `Контакт: ${$("#contact").value.trim()}`, ship, ``, `Оплатил(а), чек прикрепляю.`].join("\n");
 }
 form.addEventListener("submit", e => {
@@ -2971,13 +3065,13 @@ form.addEventListener("submit", e => {
   const b = check("#fContact", $("#contact").value.trim().length > 3);
   const c = check("#fAddr", $("#addr").value.trim().length > 5);
   if (!(a && b && c)) return;
-  const sbp = $("#sbpBtn"), sum = rub(CONFIG.price*qty);
+  const sbp = $("#sbpBtn"), amount = totals().total, sum = rub(amount);
   sbp.hidden = !CONFIG.sbpLink; $("#qrBox").hidden = !!CONFIG.sbpLink;
   if (CONFIG.sbpLink){
     sbp.href = CONFIG.sbpLink;
     $("#sbpNote").textContent = `Откроется оплата в приложении банка. Сумма ${sum}. Если банк позволяет, укажи в комментарии номер ${orderId}.`;
   } else {
-    drawPayQR(CONFIG.price * qty);
+    drawPayQR(amount);
     $("#phonePay").hidden = !CONFIG.phone;
     if (CONFIG.phone){
       $("#phoneNum").textContent = CONFIG.phone;
